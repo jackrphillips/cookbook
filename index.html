@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="apple-mobile-web-app-title" content="Recipe box">
+<title>Recipe box</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e7eee8;--card:#fff;--ink:#1d2b24;--mute:#52645a;--beet:#8c1d4b;--on:#fff;--hi:#f6d65b;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#15201a;--card:#202e26;--ink:#edf3ee;--mute:#a9bbb0;--beet:#f08bb4;--on:#2a0815;--hi:#6b5708;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#15201a;--card:#202e26;--ink:#edf3ee;--mute:#a9bbb0;--beet:#f08bb4;--on:#2a0815;--hi:#6b5708;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,sans-serif}
+main{max-width:720px;margin:auto;padding:20px 16px}
+h1,h2{font-family:"Young Serif",serif;font-weight:400;margin:0 0 10px}h2{font-size:1.15rem}
+input,textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--mute);border-radius:6px;padding:10px;margin:4px 0 10px}
+#q{font-size:1.2rem;border:2px solid var(--beet)}
+button{font:600 .95rem Figtree,sans-serif;background:var(--beet);color:var(--on);border:0;border-radius:6px;padding:9px 14px;cursor:pointer}
+button.q{background:none;color:var(--beet);padding:6px 8px 6px 0}button:disabled{opacity:.5}
+section,article{background:var(--card);border-radius:4px;padding:14px;margin:14px 0}
+article{border-top:4px solid var(--beet);background-image:linear-gradient(var(--beet),var(--beet));background-size:100% 1px;background-repeat:no-repeat;background-position:0 46px}
+article p{margin:14px 0 8px}mark{background:var(--hi);color:inherit}
+a{color:var(--beet)}#cats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}#cats button{background:var(--card);color:var(--ink)}#cats button[aria-pressed=true]{background:var(--beet);color:var(--on)}fieldset{border:0;padding:0;margin:0 0 10px}fieldset label{display:inline-block;margin-right:14px}fieldset input{width:auto;margin:0 4px 0 0}img{max-width:100%;height:80px;margin:0 6px 6px 0;border-radius:4px}
+</style>
+<main>
+<h1>Recipe box</h1>
+<input id="q" type="search" placeholder="What do you want to use? e.g. feta, lemon" aria-label="Search by ingredient">
+<div id="cats" role="group" aria-label="Filter by category"></div>
+<button id="new">Add a recipe</button>
+<p id="status" role="status">Opening your box…</p>
+<section id="form" hidden>
+<h2>Add a recipe</h2>
+<label>TikTok or web link<input id="link" type="url"></label>
+<label>Photos of book pages, cards or screenshots<input id="files" type="file" accept="image/*" multiple></label>
+<label>Title<input id="title"></label>
+<label>Ingredients, separated by commas<textarea id="ings" rows="3"></textarea></label>
+<fieldset id="pick"><legend>Categories</legend></fieldset>
+<button id="save">Save recipe</button> <button class="q" id="cancel">Cancel</button>
+<p id="msg" role="status"></p>
+</section>
+<div id="list"></div>
+<p><button class="q" id="export">Download backup</button></p>
+<label>Restore from a backup<input id="import" type="file" accept=".json,application/json"></label>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let db,all=[],editing=null,cat='';
+const CATS=['Vegetable','Fermentation','Baking','Sustainability'];
+const SCRAPS=[
+[/\b(lemon|lime|orange)s?\b(?!.*(juice|grass|extract))/,'Citrus peel','Scrub well, then zest and freeze, or candy the peel.'],
+[/parsley|cilantro|coriander leaves|fresh coriander/,'Herb stems','Chop into salsa or blend into a green sauce.'],
+[/broccoli/,'Broccoli stalk','Peel the tough skin, then slice into stir-fries or slaw.'],
+[/cauliflower/,'Cauliflower leaves','Wash and roast with oil and salt.'],
+[/\bcarrots?\b/,'Carrot peels and tops','Scrub first. Roast peels into crisps, or blend tops into pesto.'],
+[/^(?!.*(powder|green|spring)).*\b(onion|shallot)s?\b/,'Onion skins','Freeze clean skins for stock, then strain them out.'],
+[/celery(?! (salt|seed))/,'Celery leaves and ends','Use leaves in salads and ends in stock.'],
+[/parmesan|parmigiano/,'Parmesan rind','If you grated from a block, simmer the rind in soup and remove before serving.'],
+[/\b(bread|baguette|loaf|sourdough)\b/,'Stale bread','Make croutons or breadcrumbs. Throw out any with mould.'],
+[/whole chicken|chicken (thigh|leg|wing|drumstick)|^chicken$/,'Chicken bones','If yours had bones, freeze them for stock.'],
+[/^(?!.*sweet).*potato(es)?\b(?! starch)/,'Potato peels','Roast into crisps. Discard green or sprouted peels.'],
+[/squash|pumpkin(?! (seed|spice|pur))/,'Squash seeds','Rinse, dry and roast.'],
+[/chickpea|garbanzo/,'Chickpea liquid','From a can, whip it in place of egg white in baking.']];
+const boxes=()=>[...$('pick').querySelectorAll('input')];
+const tick=a=>boxes().forEach(b=>b.checked=a.includes(b.value));
+const el=(t,x)=>{const e=document.createElement(t);if(x)e.textContent=x;return e};
+function render(){
+ const terms=$('q').value.toLowerCase().split(',').map(s=>s.trim().replace(/(es|s)$/,'')).filter(Boolean);
+ const found=all.filter(r=>(!cat||r.categories?.includes(cat))&&terms.every(t=>r.ingredients.some(i=>i.toLowerCase().includes(t))));
+ $('list').replaceChildren(...found.map(card));
+ $('status').textContent=!all.length?'Your box is empty. Add your first recipe.':!found.length?'No saved recipes match.':found.length+(found.length>1?' recipes':' recipe');
+ function card(r){
+  const a=el('article'),p=el('p');a.append(el('h2',r.title));
+  r.ingredients.forEach((i,n)=>{if(n)p.append(', ');p.append(el(terms.some(t=>i.toLowerCase().includes(t))?'mark':'span',i))});a.append(p);
+  if(r.categories?.length){const c=el('small',r.categories.join(', '));c.style.display='block';a.append(c)}
+  const tips=SCRAPS.filter(([re])=>r.ingredients.some(i=>re.test(i.toLowerCase())));
+  if(tips.length){const d=el('details');d.append(el('summary','Use your scraps'));tips.forEach(([,n,t])=>d.append(el('p',n+': '+t)));a.append(d)}
+  (r.photos||[]).forEach(id=>{const m=el('img');m.src=id;m.alt='Scan of '+r.title;m.onclick=()=>m.style.height=m.style.height?'':'auto';a.append(m)});
+  if(/^https:\/\//.test(r.link)){const l=el('a','Open the original');l.href=r.link;l.target='_blank';l.rel='noopener';a.append(el('div'),l,el('div'))}
+  const e=el('button','Edit'),d=el('button','Delete');e.className=d.className='q';
+  e.onclick=()=>open(r);
+  d.onclick=async()=>{if(d.textContent==='Delete'){d.textContent='Tap again to delete';return}
+   try{await store('delete',r.id);await load()}catch{d.textContent='Could not delete'}};
+  a.append(e,d);return a}
+}
+function open(r){
+ editing=r||null;$('form').hidden=false;$('msg').textContent='';
+ $('link').value=r?.link||'';$('title').value=r?.title||'';$('ings').value=r?.ingredients.join(', ')||'';$('files').value='';
+ tick(r?.categories||[]);
+ $('form').scrollIntoView();
+}
+async function shrink(f){
+ const u=URL.createObjectURL(f),m=new Image();m.src=u;await m.decode();
+ const s=Math.min(1,1600/Math.max(m.width,m.height)),c=el('canvas');c.width=m.width*s;c.height=m.height*s;
+ c.getContext('2d').drawImage(m,0,0,c.width,c.height);URL.revokeObjectURL(u);
+ return c.toDataURL('image/jpeg',.8);
+}
+$('q').oninput=render;
+CATS.forEach(n=>{
+ const b=el('button',n);b.setAttribute('aria-pressed','false');
+ b.onclick=()=>{cat=cat===n?'':n;[...$('cats').children].forEach(x=>x.setAttribute('aria-pressed',x.textContent===cat));render()};
+ $('cats').append(b);
+ const l=el('label'),i=el('input');i.type='checkbox';i.value=n;l.append(i,n);$('pick').append(l);
+});
+$('new').onclick=()=>open();
+$('cancel').onclick=()=>$('form').hidden=true;
+$('save').onclick=async()=>{
+ const title=$('title').value.trim(),ingredients=$('ings').value.split(',').map(s=>s.trim()).filter(Boolean);
+ if(!db){$('msg').textContent='Saving isn’t available in this view.';return}
+ if(!title||!ingredients.length){$('msg').textContent='Add a title and at least one ingredient.';return}
+ $('save').disabled=true;$('msg').textContent='Saving…';
+ try{
+  let photos=editing?.photos||[];
+  const files=[...$('files').files];
+  if(files.length){photos=[];for(const f of files)photos.push(await shrink(f))}
+  await store('put',{id:editing?.id||Date.now().toString(36),title,ingredients,categories:boxes().filter(b=>b.checked).map(b=>b.value),link:$('link').value.trim(),photos});await load();
+  $('form').hidden=true;
+ }catch{$('msg').textContent='That didn’t save. Please try again.'}
+ $('save').disabled=false;
+};
+function store(op,arg){
+ return new Promise((ok,no)=>{const t=db.transaction('recipes',op==='getAll'?'readonly':'readwrite'),q=t.objectStore('recipes')[op](arg);t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)});
+}
+async function load(){all=(await store('getAll')).sort((a,b)=>b.id.localeCompare(a.id));render()}
+$('export').onclick=()=>{
+ const l=el('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(all)],{type:'application/json'}));l.download='recipe-box-backup.json';l.click();
+};
+$('import').onchange=async e=>{
+ try{
+  for(const r of JSON.parse(await e.target.files[0].text())){
+   if(!r.id||!r.title||!Array.isArray(r.ingredients))throw 0;
+   r.photos=(r.photos||[]).filter(p=>p.startsWith('data:image/'));await store('put',r)}
+  await load();
+ }catch{$('status').textContent='That backup couldn’t be restored.'}
+};
+const req=indexedDB.open('recipebox',1);
+req.onupgradeneeded=()=>req.result.createObjectStore('recipes',{keyPath:'id'});
+req.onsuccess=()=>{db=req.result;navigator.storage?.persist?.();load()};
+req.onerror=()=>$('status').textContent='This browser won’t allow saving. Try turning off private browsing.';
+</script>
