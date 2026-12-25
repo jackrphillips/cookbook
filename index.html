@@ -31,6 +31,7 @@ a{color:var(--beet)}#cats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px
 <h2>Add a recipe</h2>
 <label>TikTok or web link<input id="link" type="url"></label>
 <label>Photos of book pages, cards or screenshots<input id="files" type="file" accept="image/*" multiple></label>
+<button id="read">Read photos</button>
 <label>Title<input id="title"></label>
 <label>Ingredients, separated by commas<textarea id="ings" rows="3"></textarea></label>
 <fieldset id="pick"><legend>Categories</legend></fieldset>
@@ -107,6 +108,18 @@ CATS.forEach(n=>{
 });
 $('new').onclick=()=>open();
 $('cancel').onclick=()=>$('form').hidden=true;
+$('read').onclick=async()=>{
+ const files=[...$('files').files],say=t=>$('msg').textContent=t;
+ if(!files.length){say('Choose a photo first.');return}
+ if(!saved('url')){say('Set up Google Sheets sync first.');return}
+ $('read').disabled=true;say('Reading…');
+ try{
+  const r=await api({action:'read',photos:await Promise.all(files.map(shrink))});
+  $('title').value=r.title||'';$('ings').value=(r.ingredients||[]).join(', ');tick(r.categories||[]);
+  say('Check the title, ingredients and categories, then tap Save.');
+ }catch(e){say('Couldn’t read that: '+e.message)}
+ $('read').disabled=false;
+};
 $('save').onclick=async()=>{
  const title=$('title').value.trim(),ingredients=$('ings').value.split(',').map(s=>s.trim()).filter(Boolean);
  if(!db){$('msg').textContent='Saving isn’t available in this view.';return}
